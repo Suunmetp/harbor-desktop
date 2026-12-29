@@ -81,5 +81,7 @@
 ## 贡献与许可
 
 **本程序不自带ChatGPT2API号池项目，参考佬二开的项目**:https://github.com/VisualLex/chatgpt2api-app
+
 **GPT网页生图功能采用的是佬开发的项目**：https://github.com/CookSleep/gpt_image_playground
+
 参见 [贡献指南](CONTRIBUTING.md)。原创代码使用 [MIT 许可证](LICENSE)。frpc、画廊、字体及其他依赖遵循各自许可，详见 [第三方声明](THIRD_PARTY_NOTICES.md)。本项目与其他同名软件没有隶属关系。
