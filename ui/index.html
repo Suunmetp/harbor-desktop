@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>栖港 · Harbor</title>
+<style>__CSS__</style>
+</head>
+<body>
+<nav>
+ <div class="brand"><span class="mark"><svg viewBox="0 0 32 32"><path d="M15 3v17H4zm3 6 10 11H18zM2 23h28l-4 5H6z"/></svg></span>栖港 <small>Harbor</small></div>
+ <div class="navlist"><div id="rail"></div>
+ <h4>网络服务</h4>
+ <button data-page="0">局域网转发</button>
+ <button data-page="1">FRP 穿透</button>
+ <button data-page="2">文件传输</button>
+ <h4>创作与接口</h4>
+ <button data-page="3">GPT 生图</button>
+ <button data-page="4">本机 API</button>
+ <div class="stretch"></div>
+ <button data-page="5">运行记录</button>
+ <button data-page="6">偏好设置</button>
+ </div>
+ <div id="net"></div>
+</nav>
+<main>
+ <header><div class="row"><h1 id="title">栖港</h1><span id="badge">正在载入</span></div><p id="sub"></p></header>
+ <div id="pages">
+ <section>
+  <article>
+   <div class="row"><h2>转发规则</h2><button data-act="refresh" class="text" data-icon="rotate">刷新网卡</button></div>
+   <div class="fields endpoint"><label>入口 IP<select id="ip"></select></label><label>入口端口<input id="outside" type="number"></label></div>
+   <div class="down" data-icon="down"></div>
+   <div class="fields endpoint"><label>目标 IP<select id="target"></select></label><label>本地端口<input id="local" type="number"></label></div>
+  </article>
+  <article>
+   <div class="row"><h2>访问范围</h2><small id="limit"></small></div>
+   <input id="allow" aria-label="仅允许的 IP" placeholder="留空允许同一子网的设备访问">
+   <p id="hint"></p>
+  </article>
+  <div class="actions"><button data-act="bridge" class="primary"></button><button data-act="copyBridge" data-icon="copy">复制入口地址</button></div>
+ </section>
+ <section hidden>
+  <article>
+   <div class="row"><h2>客户端配置</h2><div class="links"><button class="text" data-act="import">导入配置</button><button class="text" data-act="export">导出配置</button><button class="text" data-act="restore">恢复上次</button></div></div>
+   <input id="toml" type="file" accept=".toml" hidden>
+   <div class="fields server"><label>服务器地址<input id="server" placeholder="主机名或 IP"></label><label>服务端口<input type="number" id="port"></label><label>认证令牌<input type="password" id="token" autocomplete="off" placeholder="Token"></label></div>
+   <div class="fields proxy"><label>代理名称<input id="name"></label><label>本地地址<input id="host"></label><label>本地端口<input type="number" id="proxyPort"></label></div>
+   <label>访问域名<input id="domains" placeholder="多个域名用逗号分隔"></label>
+  </article>
+  <article class="row"><div><h2>登录时启动穿透</h2><p>使用已保存的配置，在系统托盘中运行</p></div><input id="auto" type="checkbox" aria-label="登录启动"></article>
+  <div class="actions"><button class="primary" data-act="frp"></button><button data-act="saveFrp" data-icon="save">保存并应用</button></div>
+  <div class="note" data-icon="info" id="frpNotice"></div>
+ </section>
+ <section hidden>
+  <article>
+   <div class="row"><h2>共享文件夹</h2><button class="text" data-act="pickShare">选择文件夹</button></div>
+   <input id="shareDir" aria-label="共享文件夹" readonly>
+   <div class="fields"><label>访问端口<input id="sharePort" type="number"></label><label>访客权限<div class="inset row"><span id="guestState">仅下载</span><input id="guest" aria-label="允许上传" type="checkbox"></div></label></div>
+   <p>仅在可信网络使用。同一子网内的设备无需密码即可下载共享文件。</p>
+  </article>
+  <div class="actions"><button class="primary" data-act="share"></button><button data-act="transfer" data-icon="folder">添加文件与管理</button></div>
+  <article>
+   <h2>批量接收</h2><p>粘贴另一台设备的访客网址。中断后输入相同地址即可续传。</p>
+   <div class="row"><input id="receiveURL" placeholder="http://192.168.…:8787" aria-label="访客网址"><button data-act="receive">开始接收</button></div>
+   <small>保存到 文档 &#92; Harbor &#92; Received</small>
+  </article>
+ </section>
+ <section hidden>
+  <article><div class="feature" data-icon="image"><div><h2>图像工作台</h2><p>生成图像、编辑参考图，在浏览器中管理画廊。</p></div></div>
+   <div class="row split"><div><h2>启用局域网画廊</h2><p>访客需输入主机管理页提供的访问码。</p></div><input id="lan" type="checkbox" aria-label="局域网画廊"></div>
+  </article>
+  <article><div class="row"><h2>生图接口</h2><small id="keyState"></small></div><p>启动后在管理页设置接口地址、模型和 API Key。密钥使用 Windows 用户凭据加密保存在本机。</p>
+   <button class="wide" data-act="panel" data-icon="settings">打开管理页</button>
+  </article>
+  <div class="actions"><button class="primary" data-act="image"></button><button data-act="gallery" data-icon="external">打开画廊</button></div>
+  <div class="note" data-icon="info">使用外部生图服务可能产生费用。仅向可信设备提供访问码。</div>
+ </section>
+ <section hidden>
+  <article>
+   <div class="row"><h2>ChatGPT2API 项目</h2><button class="text" data-act="pickAPI">选择目录</button></div>
+   <input id="project" readonly placeholder="选择已有项目的根目录" aria-label="项目目录">
+   <div class="fields"><label>后端 API 端口<input id="api" type="number"></label><label>管理页面端口<input id="web" type="number"></label></div>
+   <div class="row"><button data-act="resetAPI" class="text">恢复默认</button><button data-act="api" data-icon="save">保存设置</button></div>
+  </article>
+  <article><div class="row"><label>API 地址<strong id="apiUrl"></strong></label><button class="text" data-act="copyAPI" data-icon="copy">复制</button></div>
+   <label class="split">管理页面<strong id="webUrl"></strong></label>
+  </article>
+  <div class="actions"><button data-act="launch" class="primary" data-icon="play">启动原项目</button><button data-act="web" data-icon="external">打开管理页面</button></div>
+  <div class="note" data-icon="info">端口仅在下次启动时生效。外部项目独立运行，不会随栖港退出。</div>
+ </section>
+ <section hidden><article><div class="row"><h2>本次运行</h2><button class="text" data-act="clear">清空记录</button></div><div id="allLogs"></div></article></section>
+ <section hidden>
+  <article>
+   <div class="row"><div><h2>界面动效</h2><p>页面过渡与侧栏指示器动画</p></div><input id="motion" type="checkbox" aria-label="界面动效"></div>
+   <div class="row split"><div><h2>关闭时保留服务</h2><p>有托管服务运行时，关闭窗口将收起到托盘。</p></div><input id="tray" type="checkbox" aria-label="关闭时保留服务"></div>
+  </article>
+  <article><div class="row"><h2>栖港 · Harbor</h2><small>2.0.0 · Windows x64</small></div>
+   <p>配置存放在当前用户的 HarborGo 目录。旧版 FRP 配置需要手动导入。</p>
+   <div class="actions"><button data-act="data" data-icon="folder">配置目录</button><button data-act="licenses" data-icon="info">第三方许可</button></div>
+  </article>
+  <div class="actions"><button data-act="hide" data-icon="down">收起到托盘</button><button data-act="quit" class="danger">退出并停止服务</button></div>
+ </section>
+ </div>
+</main>
+<aside><div id="aside"><h3 id="railTitle"></h3><div id="flow"></div><p id="detail"></p><button id="extra" class="wide"></button></div>
+ <div class="row activity"><h3>最近活动</h3><button class="text" data-page="5">全部</button></div><div id="recent"></div>
+</aside>
+<div id="toast" role="status" hidden></div>
+<script>const capability='__CAPABILITY__';</script><script>__SCRIPT__</script>
+</body>
+</html>

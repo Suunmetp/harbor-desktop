@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none'">
+<title>栖港 · FRP 服务端部署指南</title>
+<style>
+*{box-sizing:border-box}body{--bg:#15171b;--fg:#eef1f8;--sub:#adb6c5;--line:#343a44;--blue:#75bcff;--card:#20242a;color:var(--fg);background:var(--bg);margin:0;font:16px/1.8 "Source Han Sans SC","Microsoft YaHei UI",sans-serif}main{max-width:850px;margin:auto;padding:48px 28px}header{padding-bottom:22px}h1,h2{line-height:1.35;letter-spacing:.01em}h1{font-size:clamp(28px,5vw,42px);margin:18px 0 8px}h2{font-size:23px;margin:0 0 14px}b,span,a{color:var(--blue)}a{text-underline-offset:4px}small,p,li{color:var(--sub)}section{padding:28px 0;border-top:1px solid var(--line)}nav,aside,pre{background:var(--card);padding:14px 18px;border-radius:12px}aside{border-left:3px solid var(--blue)}nav{display:flex;gap:10px 22px;flex-wrap:wrap}nav a{text-decoration:none}pre,code{font:14px/1.7 Consolas,monospace}code{color:var(--fg);overflow-wrap:anywhere}pre{overflow:auto;border:1px solid var(--line);user-select:all}td,th{text-align:left;border-bottom:1px solid var(--line);padding:10px 10px 10px 0}th{white-space:nowrap}table{font-size:15px;border-collapse:collapse;width:100%}ol,ul{padding-left:23px}li{margin:8px 0}footer{font-size:14px}p{margin:10px 0}strong{color:var(--fg)}@media print{body{--fg:#111;--bg:white;--blue:#004894;--sub:#222;--card:#fafafa;--line:#ddd}nav{display:none}main{padding:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;break-inside:avoid}h2{break-after:avoid}}
+</style></head><body><main>
+<header><b>栖港 &nbsp; / &nbsp; HARBOR 2.0</b>
+<h1>FRP 服务端部署指南</h1>
+<p>在自己的 Linux 服务器运行 frps，再用 Windows 上的栖港连接它。以下示例只发布一个已有登录保护的 HTTP 网站，不需要把栖港 EXE 上传到服务器。</p>
+<nav><a href="#ports">端口</a><a href="#install">安装</a><a href="#config">服务端配置</a><a href="#client">连接栖港</a><a href="#web">域名与 HTTPS</a><a href="#transfer">导入导出</a><a href="#check">排查</a></nav></header>
+<section id="ports"><h2><span>01　</span>先分清三个地址</h2>
+<p>浏览器 → 服务器上的 HTTPS 入口 → frps → 栖港内置的 frpc → Windows 本机网站。服务器和电脑上的 127.0.0.1 分别指各自本机。</p>
+<table><tr><th>位置</th><th>示例端口</th><th>用途与访问范围</th></tr>
+<tr><td>Linux</td><td>7000 / TCP</td><td>栖港连接 frps。云安全组和主机防火墙均仅允许你的客户端出口 IP 或可信专网。</td></tr>
+<tr><td>Linux</td><td>18080 / TCP</td><td>frps HTTP 入口。仅监听服务器回环，不向公网放行。</td></tr>
+<tr><td>Linux</td><td>80、443 / TCP</td><td>同机 Caddy 提供证书验证、跳转和 HTTPS。仅在需要对外提供网站时开放。</td></tr>
+<tr><td>Windows</td><td>8080 / TCP</td><td>实际网站端口，可改。无需在路由器或公网开放。</td></tr></table>
+<p>示例以 Ubuntu / Debian x86_64、systemd、可用的 sudo 和一个自有域名为前提。先用 <code>curl.exe -i http://127.0.0.1:8080/</code> 在 Windows 核对目标网站。不要发布无鉴权后台、文件共享或本机 API。</p></section>
+<section id="install"><h2><span>02　</span>安装 frps</h2>
+<p>以下步骤用于新装。已有 frps 时，先备份原配置和服务文件，不要覆盖在用服务。检查 <code>uname -m</code>；仅当结果为 <code>x86_64</code> 时运行此段。其他架构请从官方发布页选择对应包和校验值。</p>
+<pre>set -e
+mkdir -p "$HOME/frps-install"
+cd "$HOME/frps-install"
+curl -fL -o frp.tar.gz https://github.com/fatedier/frp/releases/download/v0.72.1/frp_0.72.1_linux_amd64.tar.gz
+echo '2cd1ea94ad059d457d52a74a5346fa7807ed196187405e834f5547df20ee4394  frp.tar.gz' | sha256sum -c -
+tar -xzf frp.tar.gz frp_0.72.1_linux_amd64/frps
+sudo install -m 0755 frp_0.72.1_linux_amd64/frps /usr/local/bin/frps
+/usr/local/bin/frps -v</pre>
+<p>应看到 <code>OK</code> 和 <code>0.72.1</code>。校验不通过请停止。以下操作为服务创建无登录权限的专用账号，生成随机令牌并存入只允许 root 和服务组读取的文件。</p>
+<pre>sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin frps
+sudo install -d -m 0750 -o root -g frps /etc/frp</pre></section>
+<section id="config"><h2><span>03　</span>配置并启动服务</h2>
+<p>在同一个终端中执行。脚本遇到已有配置会停止。令牌用于验证客户端，<strong>不能代替网站的用户登录</strong>。如使用可信专网，可将 bindAddr 收紧到服务器的专网 IP。</p>
+<pre id="server">sudo bash &lt;&lt;'SETUP'
+set -euC
+umask 027
+key=$(openssl rand -hex 32)
+cat &gt; /etc/frp/frps.toml &lt;&lt;TOML
+bindAddr = "0.0.0.0"
+bindPort = 7000
+proxyBindAddr = "127.0.0.1"
+vhostHTTPPort = 18080
+auth.method = "token"
+auth.token = "$key"
+transport.tls.force = true
+TOML
+chown root:frps /etc/frp/frps.toml
+chmod 0640 /etc/frp/frps.toml
+SETUP
+sudo -u frps /usr/local/bin/frps verify -c /etc/frp/frps.toml</pre>
+<p>校验成功后，创建 systemd 服务，设为开机启动：</p>
+<pre>sudo tee /etc/systemd/system/frps.service &gt;/dev/null &lt;&lt;'UNIT'
+[Unit]
+Description=Harbor HTTP relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=frps
+Group=frps
+ExecStart=/usr/local/bin/frps -c /etc/frp/frps.toml
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable --now frps
+sudo systemctl status frps --no-pager
+sudo ss -lntp | grep -E ':(7000|18080) '</pre>
+<p>确认服务为 <code>active (running)</code>，且 18080 只在 127.0.0.1 监听。若 7000 或 18080 被占用，调整配置、校验后重启，并同步修改对应的客户端设置或 HTTPS 上游。无需开启管理面板。</p></section>
+<section id="client"><h2><span>04　</span>在栖港填写信息</h2>
+<p>在私密终端用 <code>sudo less /etc/frp/frps.toml</code> 查看令牌。只复制引号内的值，不要截图、发群或上传配置。打开 <strong>栖港 → FRP 穿透</strong>：</p>
+<table><tr><th>字段</th><th>填什么</th></tr>
+<tr><td>服务器地址</td><td>可从电脑直连的服务器 IP 或主机名；不带协议、端口或路径，不经仅支持 HTTP 的 CDN。</td></tr>
+<tr><td>服务端口 / 认证令牌</td><td>7000 和服务端 auth.token 的值，不是 18080 或网站密码。</td></tr>
+<tr><td>代理名称</td><td>该服务器上不重复的名称，例如 web。</td></tr>
+<tr><td>本地地址 / 端口</td><td>127.0.0.1 和你的网站端口，例如 8080。</td></tr>
+<tr><td>访问域名</td><td>你的完整网站域名，不带 https://、端口、路径。多域名用逗号分隔，均需单独解析和配置 HTTPS。</td></tr></table>
+<p>点击「保存并应用」，再点「启动穿透」。如果存在其他 frpc，确认可以停用后自行退出旧客户端。已注册只表示服务器接收了映射；在 Linux 上先用下列命令测试路由。全文的 <code>web.example.com</code> 仅供示例，均需换成自己的域名。</p>
+<pre>curl -i -H 'Host: web.example.com' http://127.0.0.1:18080/</pre>
+<p>应返回你的网站或预期的登录要求。这里的 TLS 强制加密客户端传输，但不自动验证服务器身份。生产环境建议使用可信专网，或按官方 TLS 文档配置服务器证书以及客户端信任链。</p></section>
+<section id="web"><h2><span>05　</span>配置域名与 HTTPS</h2>
+<p>在 DNS 控制台把访问域名的 A 记录指向服务器公网 IPv4。确认 IPv6 可用才添加 AAAA。这里假设同机运行 Caddy；未安装时请按下方官方安装说明安装。若已有 Nginx 等入口，不要再启动第二个占用相同端口的服务；让现有 HTTPS 站点保留原始 Host 并代理到 <code>127.0.0.1:18080</code>。</p>
+<p>备份已有配置，使用 <code>sudoedit /etc/caddy/Caddyfile</code> 添加下列站点块，不要重复同名站点：</p>
+<pre>web.example.com {
+    reverse_proxy 127.0.0.1:18080
+}</pre>
+<pre>sudo caddy validate --config /etc/caddy/Caddyfile &amp;&amp; sudo systemctl reload caddy
+curl -i https://web.example.com/</pre>
+<p>从外部网络确认域名、证书、页面及登录保护都符合预期。若站点还未设置访问控制，请先完成鉴权再开放访问。</p></section>
+<section id="transfer"><h2><span>06　</span>换电脑或备份配置</h2>
+<ol><li>点「导出配置」并选择私密目录。导出的是<strong>当前表单</strong>，包括未保存的修改。导出不会启动穿透，也不会覆盖栖港正在使用的配置。</li>
+<li>在另一台电脑打开「FRP 穿透 → 导入配置」，选择可信的 <code>frpc.toml</code>（不是 frps.toml）。核对服务器和本机服务，切页前点「保存并应用」。已在运行时保存将重启这条隧道；未运行时需要另点「启动穿透」。</li>
+<li>保存替换时，上一版保存在 <code>%LOCALAPPDATA%\HarborGo\frpc.toml.bak</code>。「恢复上次」可回到该版本；首次保存还没有备份。Windows 登录自启是本机设置，不随 TOML 迁移。</li></ol>
+<aside>导出文件、本机配置和备份含明文令牌。不要放在同步盘、共享目录或代码仓库。若泄露，立即更换服务端令牌、重启 frps，并更新所有受信客户端。栖港不会自动收集其他客户端的配置。</aside>
+<p>兼容格式：UTF-8，最多 256 KiB，单条 HTTP 代理、导出时会重新排版，不保留注释。不支持多代理、外部包含、模板及插件。下面仅演示字段，地址和令牌均需替换。</p>
+<pre id="client-example">serverAddr = "192.0.2.10"
+serverPort = 7000
+auth.method = "token"
+auth.token = "REPLACE_WITH_YOUR_TOKEN"
+transport.tls.enable = true
+
+[[proxies]]
+name = "web"
+type = "http"
+localIP = "127.0.0.1"
+localPort = 8080
+customDomains = ["web.example.com"]</pre></section>
+<section id="check"><h2><span>07　</span>按出错位置排查</h2>
+<table><tr><th>现象</th><th>先检查</th></tr>
+<tr><td>连不上服务器</td><td>frps 状态、服务器地址、7000、云安全组和防火墙允许的来源 IP。不要把来源范围放宽到所有地址。</td></tr>
+<tr><td>认证失败 / 名称冲突</td><td>核对两端令牌、电脑时间及是否有旧客户端占用了同名代理。</td></tr>
+<tr><td>返回 404</td><td>检查域名拼写、DNS、Host 是否保留、代理是否注册；不要只用 IP 测试虚拟主机。</td></tr>
+<tr><td>返回 502 / 超时</td><td>先在 Windows 测本地服务，再在 Linux 测 18080，最后测 HTTPS。确认本地端口是 HTTP 而非 HTTPS。</td></tr>
+<tr><td>导入失败</td><td>核对导入的是客户端文件。使用上方简化格式，或直接在表单重新填写。不要删除原配置。</td></tr></table>
+<p>查日志：<code>sudo journalctl -u frps -n 60 --no-pager</code>。改配置后先 verify 再 <code>sudo systemctl restart frps</code>。停用时先在栖港停止穿透并按需关闭自启，再执行 <code>sudo systemctl disable --now frps</code>，撤销对应站点、DNS 和防火墙规则。</p></section>
+<footer><b>官方资料</b><p><a href="https://github.com/fatedier/frp/releases/tag/v0.72.1">frp 0.72.1 发布页</a>　<a href="https://github.com/fatedier/frp/blob/v0.72.1/conf/frps_full_example.toml">服务端字段</a>　<a href="https://gofrp.org/zh-cn/docs/setup/systemd/">systemd</a>　<a href="https://gofrp.org/zh-cn/docs/examples/vhost-http/">HTTP 域名</a>　<a href="https://github.com/fatedier/frp/tree/v0.72.1#tls">TLS</a>　<a href="https://caddyserver.com/docs/install">安装 Caddy</a>　<a href="https://caddyserver.com/docs/quick-starts/reverse-proxy">反向代理</a></p>
+<small>验证范围：内置 frpc 0.61.1 与 frps 0.72.1 在 Windows 回环环境完成令牌认证和 HTTP 路由测试。Linux、DNS 与 HTTPS 部分为部署说明，未在你的服务器执行。</small></footer>
+</main></body></html>
